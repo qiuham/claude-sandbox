@@ -29,8 +29,7 @@ FALLBACK_URL = "https://api.ipify.org"
 def _curl(url: str, proxy: str, cfg: dict) -> str:
     cmd = ["curl", "-s", "--max-time", str(_timeout(cfg, "preflight_s"))]
     if proxy:
-        # 必须 socks5h：让域名交给代理（中继）解析。
-        # 用 socks5 的话 curl 会先在本机查 DNS —— 既绕过中继，也把查询暴露给本机。
+        # 必须 socks5h：让域名交给代理侧解析，不在本机做 DNS。
         cmd += ["-x", proxy.replace("socks5://", "socks5h://")]
     cmd.append(url)
     try:

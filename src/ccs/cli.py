@@ -15,9 +15,9 @@ INTRO = "ccs — Claude 注册沙盒：一个号一个沙盒，指纹、登录�
 
 HELP_SECTIONS = [
     ("常用", [
+        ("<名字> [选项…]", "打开沙盒窗口，手工注册或日常对话"),
         ("new <名字> [--exit 地址|direct]", "建沙盒（出口自动探测本机代理）"),
-        ("add <名字> [--exit 地址|direct]", "建沙盒并直接打开网页（new + web）"),
-        ("web <名字>", "打开窗口，手工注册或日常对话"),
+        ("add <名字> [--exit 地址|direct]", "建沙盒并直接打开网页"),
         ("reg <名字> [--email 邮箱]", "半自动注册（新号首登）"),
         ("login <名字>", "重新登录（只用已登记的邮箱）"),
         ("onboard <名字>", "只走 onboarding（引导卡住时用）"),
@@ -57,7 +57,7 @@ FOOTER = """用法:
 
 例子:
   ccs new 004
-  ccs web 004
+  ccs 004
   ccs key 004
   ccs export 004 -o ~/004.bundle.tar.gz
   ccs cloud push 004"""
@@ -294,12 +294,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _command_choices(parser: argparse.ArgumentParser) -> dict:
+    for action in parser._actions:  # noqa: SLF001 - argparse 没有公开开关
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001 - 同上
+            return action.choices
+    return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help", "help"):
         print_help()
         return 0
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    if argv[0] not in _command_choices(parser):
+        argv = ["web", *argv]          # 和 cca 一样：ccs <名字> 直接打开网页
+    args = parser.parse_args(argv)
     process.install_signal_handler()
     try:
         return args.func(args)

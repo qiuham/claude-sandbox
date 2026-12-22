@@ -19,16 +19,9 @@ from ccs.errors import die
 DEFAULT_CONFIG_DIR = Path("~/.config/claude-sandbox").expanduser()
 DEFAULT_CONFIG_FILE = DEFAULT_CONFIG_DIR / "ccs.toml"
 
-# 沙盒的浏览器偏好：目标只有一个 —— DNS 不经过本机、也不经过 Clash 的解析器。
-# 做法：DoH only（mode=3），DoH 请求本身走同一条代理，所以解析发生在出口侧。
+# 沙盒的浏览器偏好：网络相关的代理 DoH、WebRTC、IPv6/HTTP/3 由引擎自己处理。
+# 这里只留崩溃报告、磁盘缓存、窗口外观和自己不想要的提示。
 SANDBOX_PREFS = {
-    # SOCKS 把域名交给代理解析（显式写上，不依赖默认值）
-    "network.proxy.socks_remote_dns": True,
-    # DoH only：不做系统 DNS 回退，避免"DoH 失败就漏给人"
-    "network.trr.mode": 3,
-    "network.trr.uri": "https://cloudflare-dns.com/dns-query",
-    "network.trr.custom_uri": "https://cloudflare-dns.com/dns-query",
-    "network.trr.bootstrapAddress": "1.1.1.1",
     # 崩溃报告器会弹一个窗口等人点，无人值守时永久卡住。直接关掉。
     "browser.crashReports.unsubmittedCheck.enabled": False,
     "browser.tabs.crashReporting.sendReport": False,
@@ -38,17 +31,6 @@ SANDBOX_PREFS = {
     "browser.cache.disk.enable": False,
     "browser.cache.disk.capacity": 0,
     "browser.cache.disk_cache_ssl": False,
-    # 关掉所有"提前解析"的通道
-    "network.dns.disablePrefetch": True,
-    "network.prefetch-next": False,
-    "network.predictor.enabled": False,
-    "network.http.speculative-parallel-limit": 0,
-    # IPv6 也会绕过代理做 DNS
-    "network.dns.disableIPv6": True,
-    # HTTP/3 走 UDP，SOCKS 代理默认不带 UDP —— 关掉，别给它绕路的机会
-    "network.http.http3.enabled": False,
-    "network.http.altsvc.enabled": False,
-    "network.http.altsvc.oe": False,
     # X11/XWayland 下让窗口圆角透明，否则四角是一圈白边
     "mozilla.widget.use-argb-visuals": True,
 }
@@ -93,26 +75,12 @@ DEFAULT_CONFIG = {
     "screen": "2560x1440",
     "dpr": 1.5,
     "fonts": "western",
-    "fit_window": True,
+    "window": "1280x800",      # 初始窗口外框大小（CSS 像素）
     "color_scheme": "dark",
     "humanize_s": 1.5,          # 单次鼠标动作的时间上限（秒），越大越慢越自然
     "strict_ip": True,
     # 出口在 Claude 不支持的地区就拒绝启动（名单见 network/regions.py）
     "region_check": True,
-    "dns": {
-        "doh_ip": "1.1.1.1",
-        "doh_name": "cloudflare-dns.com",
-        "doh_path": "/dns-query",
-        "ttl_min": 30,
-        "ttl_max": 300,
-        "listen_host": "127.0.0.1",
-        "listen_port": 0,          # 0 = 每次启动挑一个空闲端口
-        "connect_timeout_s": 15,
-        "client_timeout_s": 30,
-        # DoH 失败时怎么办：stop = 报错停下（默认，保证不泄露）；
-        # proxy = 退回让上游代理解析（能用，但解析交给代理了）
-        "on_failure": "stop",
-    },
     "warmup": {
         "prompts": WARM_PROMPTS,
         "send_confirm_s": 30,
@@ -146,7 +114,6 @@ DEFAULT_CONFIG = {
             "close_grace_s": 5,
             "close_join_s": 5,
             "close_join_extra_s": 2,
-            "relay_stop_s": 1,
             "pgrep_s": 5,
             "kill_poll_s": 0.2,
             "kill_settle_s": 0.3,
@@ -206,8 +173,9 @@ def _merge_flat(cfg: dict, data: dict) -> None:
         cfg["fonts"] = fonts
     if data.get("dpr") not in (None, ""):
         cfg["dpr"] = data["dpr"]
-    if "fit_window" in data:
-        cfg["fit_window"] = bool(data["fit_window"])
+    window = str(data.get("window") or "").strip()
+    if window:
+        cfg["window"] = window
     if "strict_ip" in data:
         cfg["strict_ip"] = bool(data["strict_ip"])
     markers = data.get("fonts_markers")
@@ -217,7 +185,7 @@ def _merge_flat(cfg: dict, data: dict) -> None:
 
 def _merge(cfg: dict, data: dict) -> None:
     _merge_flat(cfg, data)
-    for key in ("dns", "warmup", "paths", "mail"):
+    for key in ("warmup", "paths", "mail"):
         if key in data:
             if not isinstance(data[key], dict):
                 die(f"配置 {key} 必须是表（section）")
@@ -325,3 +293,16 @@ def parse_dpr(value) -> float:
     if dpr not in (1.0, 1.25, 1.5, 2.0):
         die(f"dpr 只能写 1、1.25、1.5、2，收到 {value}")
     return dpr
+
+
+def parse_window(spec) -> dict:
+    """窗口内容区大小 `"1280x720"` → `{"width": .., "height": ..}`。"""
+    spec = str(spec or "1280x720").strip().lower()
+    try:
+        width, height = (int(x) for x in spec.replace("×", "x").split("x", 1))
+    except ValueError:
+        die(f"window 写法不对，要 1280x720 这种，收到 {spec!r}")
+    if not (SCREEN_WIDTH_MIN <= width <= SCREEN_WIDTH_MAX
+            and SCREEN_HEIGHT_MIN <= height <= SCREEN_HEIGHT_MAX):
+        die(f"window 超出合理范围: {spec!r}")
+    return {"width": width, "height": height}

@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Claude 注册沙盒（ccs）"
 requires-python = ">=3.13"
 dependencies = [
-    "invisible-playwright==0.35.10",
+    "invisible-playwright==0.64.1",
+    "python-xlib==0.33",
     "rich==15.0.0",
 ]
 

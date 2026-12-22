@@ -118,12 +118,6 @@ class SandboxCliTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("auto（new 时自动找本机代理）", r.stdout)
 
-    def test_doctor_finds_dns_relay(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            r = self.run_cli("doctor", root=Path(tmp) / "s", config=Path(tmp) / "nope.toml")
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertRegex(r.stdout, r"DNS 中继\s*: 有")
-
     def test_screen_defaults_to_2k(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = self.run_cli("doctor", root=Path(tmp) / "s", config=Path(tmp) / "nope.toml")
@@ -161,9 +155,6 @@ class ConfigTomlTests(unittest.TestCase):
         """原先写死的常量都在默认配置里。"""
         cfg = ccs_config.DEFAULT_CONFIG
         self.assertEqual(len(cfg["warmup"]["prompts"]), 4)
-        self.assertEqual(cfg["dns"]["doh_ip"], "1.1.1.1")
-        self.assertEqual(cfg["dns"]["listen_host"], "127.0.0.1")
-        self.assertEqual((cfg["dns"]["ttl_min"], cfg["dns"]["ttl_max"]), (30, 300))
         self.assertEqual(cfg["paths"]["root"], "~/sandboxes")
         timeouts = cfg["browser"]["timeouts"]
         for key, value in (("close_grace_s", 5),
@@ -171,7 +162,6 @@ class ConfigTomlTests(unittest.TestCase):
                            ("goto_ms", 90000), ("warmup_s", 90)):
             self.assertEqual(timeouts[key], value, key)
         prefs = cfg["browser"]["prefs"]
-        self.assertEqual(prefs["network.trr.mode"], 3)
         self.assertEqual(prefs["browser.startup.page"], 0)
         self.assertIn("Microsoft YaHei", cfg["fonts_markers"])
 
@@ -204,29 +194,23 @@ class ConfigTomlTests(unittest.TestCase):
             "dpr = 1.25\n"
             "strict_ip = false\n"
             'fonts_markers = ["SimSun"]\n'
-            "[dns]\n"
-            'doh_ip = "9.9.9.9"\n'
-            "ttl_min = 10\n"
             "[warmup]\n"
             'prompts = ["你好"]\n'
             "[browser.timeouts]\n"
             "page_ms = 1234\n"
             "close_grace_s = 7\n"
             "[browser.prefs]\n"
-            '"network.trr.mode" = 2\n'
+            '"browser.startup.page" = 2\n'
         )
         self.assertEqual(cfg["exit"], "socks5h://127.0.0.1:7897")
         self.assertEqual(cfg["screen"], "2560x1440")
         self.assertEqual(cfg["dpr"], 1.25)
         self.assertFalse(cfg["strict_ip"])
         self.assertEqual(cfg["fonts_markers"], ["SimSun"])
-        self.assertEqual(cfg["dns"]["doh_ip"], "9.9.9.9")
-        self.assertEqual(cfg["dns"]["ttl_min"], 10)
-        self.assertEqual(cfg["dns"]["ttl_max"], 300)       # 没写的保留默认
         self.assertEqual(cfg["warmup"]["prompts"], ["你好"])
         self.assertEqual(cfg["browser"]["timeouts"]["page_ms"], 1234)
         self.assertEqual(cfg["browser"]["timeouts"]["goto_ms"], 90000)
-        self.assertEqual(cfg["browser"]["prefs"]["network.trr.mode"], 2)
+        self.assertEqual(cfg["browser"]["prefs"]["browser.startup.page"], 2)
         self.assertFalse(cfg["browser"]["prefs"]["browser.cache.disk.enable"])
 
     def test_toml_config_used_by_cli(self):

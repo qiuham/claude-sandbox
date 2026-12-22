@@ -39,4 +39,4 @@ if [ ! -d "$HOME/sandboxes/$name" ]; then
     fi
 fi
 
-exec ccs web "$name"
+exec ccs "$name"

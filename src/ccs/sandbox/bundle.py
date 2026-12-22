@@ -73,7 +73,7 @@ def _read_files(name: str) -> tuple[bytes, bytes, dict, dict]:
     seed_file = profile / "seed.json"
     cookies = profile / "cookies.sqlite"
     if not seed_file.is_file():
-        die(f"{name} 还没有指纹种子（先 ccs web {name} 启动一次）")
+        die(f"{name} 还没有指纹种子（先 ccs {name} 启动一次）")
     if not cookies.is_file():
         die(f"{name} 还没有 cookie（先登录一次）")
     return seed_file.read_bytes(), cookies, store.read_account(name), store.read_meta(name)
@@ -206,5 +206,5 @@ def import_bundle(path: Path, name: str, cfg: dict, *, force: bool = False) -> i
     say(ui.kv("已导入", f"{final}（来自 {info.get('sandbox') or '未知沙盒'}）"))
     say(ui.kv("账号", f"{info.get('email') or '-'}"))
     say(ui.kv("出口", str(info.get("exit") or cfg.get("exit") or "direct")))
-    say(ui.kv("下一步", f"ccs web {final}"))
+    say(ui.kv("下一步", f"ccs {final}"))
     return 0

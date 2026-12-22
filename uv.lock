@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
@@ -132,6 +132,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "invisible-playwright" },
+    { name = "python-xlib" },
     { name = "rich" },
 ]
 
@@ -142,7 +143,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "invisible-playwright", specifier = "==0.35.10" },
+    { name = "invisible-playwright", specifier = "==0.64.1" },
+    { name = "python-xlib", specifier = "==0.33" },
     { name = "rich", specifier = "==15.0.0" },
 ]
 
@@ -217,7 +219,7 @@ wheels = [
 
 [[package]]
 name = "invisible-core"
-version = "47.41.0"
+version = "74.88.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "maxminddb" },
@@ -226,14 +228,14 @@ dependencies = [
     { name = "requests", extra = ["socks"] },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5d/59/775dfaad83a22644e4c725cc3cc59dac983a079b7abf45a392fb789edffe/invisible_core-47.41.0.tar.gz", hash = "sha256:547bad14171de9952f3a509eff87d727b5162974114eef1099b25f5c5654ad11", size = 909811, upload-time = "2026-10-15T11:26:37.436Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/48/39/96e7767c9a49fb43e43d26531902de0ddb1a0671e06573a04bf04cbfa1d6/invisible_core-74.88.0.tar.gz", hash = "sha256:2564a315e22e61b1a72d459be10f58fd68898632156f355dec5c6787c10588e9", size = 2291683, upload-time = "2026-12-15T15:14:05.674Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/69/1d/d22c72d3110b1aa44ab9f3674e9339df7430a936814da33c8a3d78607200/invisible_core-47.41.0-py3-none-any.whl", hash = "sha256:f346d3739343a2af0f75875f0a9bebd721959bfe88049f143f32a5e2be3dd4e8", size = 538385, upload-time = "2026-10-15T11:26:36.053Z" },
+    { url = "https://files.pythonhosted.org/packages/67/bc/f86bacfb824a55f330b9dfa7302ffcab92eb5b04de53b02aab681b901411/invisible_core-74.88.0-py3-none-any.whl", hash = "sha256:770cf47dddb45455ee0a176950bf01345e3f46101dc4408165c4344252433966", size = 1291841, upload-time = "2026-12-15T15:14:04.023Z" },
 ]
 
 [[package]]
 name = "invisible-playwright"
-version = "0.35.10"
+version = "0.64.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "greenlet" },
@@ -241,9 +243,9 @@ dependencies = [
     { name = "psutil" },
     { name = "pyee" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e6/7e/de512bfcfe32d157c4bdc1a626b679d6af17524c0da89ca63571b961e146/invisible_playwright-0.35.10.tar.gz", hash = "sha256:98438774ae7b17eef4fa7ae4343263b21155b7484b65105e0fc1f7905576c87f", size = 1088565, upload-time = "2026-10-15T12:33:13.059Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/67/18/70bfc31be906574ee92d20512bd6496eb7506574eca068fd9645b2999158/invisible_playwright-0.64.1.tar.gz", hash = "sha256:0100b6500be465e2c4d894db3b4ceea0f1af2bb4f4b52c0b59924ff996bb3314", size = 3458892, upload-time = "2026-12-16T20:17:24.049Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/98/4c/ee29c710d66ffddd0530c1902ee9fce12486cee70cf9c2a6a7f901ced33c/invisible_playwright-0.35.10-py3-none-any.whl", hash = "sha256:ae61684bfb0d3988b57eb13850710f9b13f94ef97ec5de3761756720c3947368", size = 599541, upload-time = "2026-10-15T12:33:11.403Z" },
+    { url = "https://files.pythonhosted.org/packages/45/a8/70729142dfb579c48a2fe1317711acd0f04772c805d6291990d2afc2de2b/invisible_playwright-0.64.1-py3-none-any.whl", hash = "sha256:ac33f35f6ed3afdbd7250041107c0ad370e411fda8252d7d8eeceac1e318e24d", size = 686965, upload-time = "2026-12-16T20:17:22.358Z" },
 ]
 
 [[package]]
@@ -405,6 +407,18 @@ wheels = [
 ]
 
 [[package]]
+name = "python-xlib"
+version = "0.33"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/86/f5/8c0653e5bb54e0cbdfe27bf32d41f27bc4e12faa8742778c17f2a71be2c0/python-xlib-0.33.tar.gz", hash = "sha256:55af7906a2c75ce6cb280a584776080602444f75815a7aff4d287bb2d7018b32", size = 269068, upload-time = "2022-12-25T18:53:00.824Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/b8/ff33610932e0ee81ae7f1269c890f697d56ff74b9f5b2ee5d9b7fa2c5355/python_xlib-0.33-py2.py3-none-any.whl", hash = "sha256:c3534038d42e0df2f1392a1b30a15a4ff5fdc2b86cfa94f072bf11b10a164398", size = 182185, upload-time = "2022-12-25T18:52:58.662Z" },
+]
+
+[[package]]
 name = "requests"
 version = "2.34.2"
 source = { registry = "https://pypi.org/simple" }
@@ -460,6 +474,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/e8/1e186578076aff7a80735f625005fde678412ab609cd323ed182eb7d6b87/ruff-0.17.1-py3-none-win32.whl", hash = "sha256:1de0030a8aa78c65c5fecb84b2e5c390ac684c0452875a02afc7c083d49a496a", size = 9895093, upload-time = "2026-10-15T15:23:10.582Z" },
     { url = "https://files.pythonhosted.org/packages/6a/2e/da3d9589bae8e8b58f3a48bd5bc0b980232fb14a83bf02c3be7660f87c1b/ruff-0.17.1-py3-none-win_amd64.whl", hash = "sha256:5df76f16580fab58d0f6c98a3ac254a4abceb7b2489b8b678335869cff77b3d7", size = 10097955, upload-time = "2026-10-15T15:23:13.309Z" },
     { url = "https://files.pythonhosted.org/packages/df/c9/0f2a4dea06a5e12c1191ee3d96b1e1233797d0d5e18f97a2b909a95a9836/ruff-0.17.1-py3-none-win_arm64.whl", hash = "sha256:42400b9a6ff8515ff27796f07f92e0195be011c86e81e381606f58ea5502fef4", size = 9853542, upload-time = "2026-10-15T15:23:16.05Z" },
+]
+
+[[package]]
+name = "six"
+version = "1.17.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
 ]
 
 [[package]]

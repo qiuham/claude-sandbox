@@ -1,4 +1,4 @@
-"""单元测试：同进程中继、DoH 缓存、Sandbox 存储、report 表格。"""
+"""单元测试：Sandbox 存储、网络工具、report 表格。"""
 
 import copy
 import json
@@ -19,7 +19,6 @@ sys.path.insert(0, str(SRC))
 from ccs import config, paths, report  # noqa: E402
 from ccs.browser import crash  # noqa: E402
 from ccs.browser.chat import do_warmup  # noqa: E402
-from ccs.browser.launcher import webrtc_declared_ip  # noqa: E402
 from ccs.browser.mail import (  # noqa: E402
     MailClient,
     MailError,
@@ -34,8 +33,6 @@ from ccs.browser.prompts import (  # noqa: E402
 )
 from ccs.browser.webrtc import webrtc_public_ips, webrtc_verdict  # noqa: E402
 from ccs.network import discover, geo, regions, stun  # noqa: E402
-from ccs.network.dns_relay import DnsRelay  # noqa: E402
-from ccs.network.doh import ATYP_DOMAIN, DohClient  # noqa: E402
 from ccs.network.preflight import _check_region  # noqa: E402
 from ccs.network.proxy import resolve_exit  # noqa: E402
 from ccs.report import format_created  # noqa: E402
@@ -44,137 +41,6 @@ from ccs.sandbox import (  # noqa: E402
     store,
 )
 from ccs.sandbox.model import Sandbox  # noqa: E402
-
-
-def relay_config() -> dict:
-    cfg = copy.deepcopy(config.DEFAULT_CONFIG)
-    cfg["dns"]["listen_port"] = 0
-    cfg["browser"]["timeouts"]["relay_stop_s"] = 2
-    return cfg
-
-
-def recvn(sock, n: int) -> bytes:
-    buf = b""
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            break
-        buf += chunk
-    return buf
-
-
-class FakeUpstream:
-    """最小的 SOCKS5 上游：接受一次 CONNECT，记录目标，然后回显数据。"""
-
-    def __init__(self):
-        self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
-        self.sock.listen(1)
-        self.port = self.sock.getsockname()[1]
-        self.seen = []
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    def _serve(self):
-        try:
-            conn, _ = self.sock.accept()
-        except OSError:
-            return
-        with conn:
-            recvn(conn, 3)                    # 版本 + 方法数 + 方法
-            conn.sendall(b"\x05\x00")
-            head = recvn(conn, 4)
-            atyp = head[3]
-            if atyp == 1:
-                host = socket.inet_ntoa(recvn(conn, 4))
-            elif atyp == ATYP_DOMAIN:
-                host = recvn(conn, recvn(conn, 1)[0]).decode()
-            else:
-                host = "?"
-            recvn(conn, 2)
-            self.seen.append((atyp, host))
-            conn.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
-            conn.sendall(b"echo:" + conn.recv(5))
-
-    def close(self):
-        self.sock.close()
-
-
-class FakeDoh:
-    def __init__(self):
-        self.names = []
-
-    def resolve(self, name):
-        self.names.append(name)
-        return ["1.2.3.4"]
-
-
-class DnsRelayTests(unittest.TestCase):
-    def test_start_stop_releases_port_and_is_repeatable(self):
-        relay = DnsRelay("socks5://127.0.0.1:9", relay_config())
-        addr = relay.start()
-        self.assertRegex(addr, r"^socks5://127\.0\.0\.1:\d+$")
-        port = int(addr.rsplit(":", 1)[1])
-        self.assertEqual(relay.start(), addr)
-
-        relay.stop()
-        relay.stop()                      # 重复 stop 不能抛错
-        self.assertEqual(relay.addr, "")
-
-        with socket.socket() as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            probe.bind(("127.0.0.1", port))   # 端口确实释放了
-
-    def test_non_connect_command_gets_0x07(self):
-        relay = DnsRelay("socks5://127.0.0.1:9", relay_config())
-        addr = relay.start()
-        port = int(addr.rsplit(":", 1)[1])
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
-                client.sendall(b"\x05\x01\x00")
-                self.assertEqual(recvn(client, 2), b"\x05\x00")
-                client.sendall(b"\x05\x02\x00\x01")   # BIND：不支持
-                self.assertEqual(recvn(client, 4)[:2], b"\x05\x07")
-        finally:
-            relay.stop()
-
-    def test_domain_is_resolved_and_upstream_sees_only_ip(self):
-        upstream = FakeUpstream()
-        relay = DnsRelay(f"socks5://127.0.0.1:{upstream.port}", relay_config())
-        fake_doh = FakeDoh()
-        relay.doh = fake_doh
-        addr = relay.start()
-        port = int(addr.rsplit(":", 1)[1])
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
-                client.sendall(b"\x05\x01\x00")
-                self.assertEqual(recvn(client, 2), b"\x05\x00")
-                name = b"example.com"
-                client.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name
-                               + struct.pack("!H", 443))
-                self.assertEqual(recvn(client, 10)[:2], b"\x05\x00")
-                client.sendall(b"hello")
-                self.assertEqual(recvn(client, 10), b"echo:hello")
-        finally:
-            relay.stop()
-            upstream.close()
-        self.assertEqual(fake_doh.names, ["example.com"])
-        self.assertEqual(upstream.seen, [(1, "1.2.3.4")])   # ATYP=1，只有 IP
-
-
-class DohClientTests(unittest.TestCase):
-    def test_cache_hit_skips_second_query(self):
-        client = DohClient("socks5://127.0.0.1:9", relay_config())
-        calls = []
-
-        def fake_query(name, qtype):
-            calls.append((name, qtype))
-            return {"Answer": [{"type": 1, "data": "93.184.216.34", "TTL": 60}]}
-
-        client._query = fake_query  # noqa: SLF001 - 测试要替换私有查询方法，模拟 DoH 返回
-
-        self.assertEqual(client.resolve("example.com"), ["93.184.216.34"])
-        self.assertEqual(client.resolve("example.com"), ["93.184.216.34"])
-        self.assertEqual(calls, [("example.com", "A")])
 
 
 class SandboxStoreTests(unittest.TestCase):
@@ -386,6 +252,52 @@ class DepsTests(unittest.TestCase):
             self.assertEqual(deps.packages([]), [])
 
 
+def recvn(sock, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+
+
+class FakeUpstream:
+    """最小的 SOCKS5 上游：接受一次 CONNECT，记录目标，然后回显数据。"""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.seen = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        try:
+            conn, _ = self.sock.accept()
+        except OSError:
+            return
+        with conn:
+            recvn(conn, 3)
+            conn.sendall(b"\x05\x00")
+            head = recvn(conn, 4)
+            atyp = head[3]
+            if atyp == 1:
+                host = socket.inet_ntoa(recvn(conn, 4))
+            elif atyp == 3:
+                host = recvn(conn, recvn(conn, 1)[0]).decode()
+            else:
+                host = "?"
+            recvn(conn, 2)
+            self.seen.append((atyp, host))
+            conn.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+            conn.sendall(b"echo:" + conn.recv(5))
+
+    def close(self):
+        self.sock.close()
+
+
 class WebRtcTests(unittest.TestCase):
     """WebRTC 判断：mDNS 和私有地址不算，公网地址和出口比。"""
 
@@ -431,28 +343,6 @@ class DiscoverTests(unittest.TestCase):
     def test_exit_auto_falls_back_to_direct(self):
         with mock.patch.object(discover, "find_local_proxy", return_value=""):
             self.assertEqual(resolve_exit("", {"exit": "auto"}), ("direct", ""))
-
-
-class WebrtcDeclareTests(unittest.TestCase):
-    """WebRTC：SOCKS 交给引擎；UDP 和 TCP 一致就不管；不一致就声明出口 IP。"""
-
-    def test_socks_leaves_it_to_engine(self):
-        self.assertEqual(webrtc_declared_ip("socks5h://127.0.0.1:7897", "1.2.3.4"), "")
-
-    def test_direct_same_udp_leaves_it_alone(self):
-        with mock.patch.object(stun, "mapped_ip", return_value="1.2.3.4"):
-            self.assertEqual(webrtc_declared_ip("", "1.2.3.4"), "")
-
-    def test_direct_different_udp_declares_exit(self):
-        with mock.patch.object(stun, "mapped_ip", return_value="5.6.7.8"):
-            self.assertEqual(webrtc_declared_ip("", "1.2.3.4"), "1.2.3.4")
-
-    def test_direct_unknown_udp_declares_exit(self):
-        with mock.patch.object(stun, "mapped_ip", return_value=""):
-            self.assertEqual(webrtc_declared_ip("", "1.2.3.4"), "1.2.3.4")
-
-    def test_http_proxy_declares_exit(self):
-        self.assertEqual(webrtc_declared_ip("http://127.0.0.1:7890", "1.2.3.4"), "1.2.3.4")
 
 
 class RegionTests(unittest.TestCase):

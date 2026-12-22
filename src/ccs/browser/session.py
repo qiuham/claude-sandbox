@@ -15,7 +15,7 @@ from ccs.browser.record import Recorder
 from ccs.browser.reg import register
 from ccs.config import config_timeouts
 from ccs.errors import die, log_line, say
-from ccs.network import DnsRelay, pick_exit, preflight, resolve_exit
+from ccs.network import pick_exit, preflight, resolve_exit
 from ccs.sandbox import store
 from ccs.sandbox.runtime import load_runtime
 
@@ -35,34 +35,23 @@ def run(args, *, mode: str) -> int:
     errors.set_log_path(paths.log_file(args.name))
     log_line(f"=== {mode} {args.name} ===")
     spec, proxy = resolve_exit(pick_exit(args, meta), cfg)   # proxy 为空 = direct
-    relay = None
-    try:
-        if proxy.startswith(("socks5://", "socks5h://")):
-            relay = DnsRelay(proxy, cfg, log=log_line)
-            proxy = relay.start()
-            say(ui.kv("DNS", "沙盒自带中继（DoH 查域名，代理只收 IP）"))
-        elif proxy:
-            say(ui.kv("DNS", "由代理自己解析（中继只支持 socks5 上游）"))
-        process.clear_hooks()
-        if relay:
-            process.add_hook(relay.stop)
-        process.add_hook(
-            lambda: process.shutdown_browser(
-                paths.profile_dir(args.name), config_timeouts(cfg)["close_grace_s"]))
-        ip = preflight(
-            args.name, spec, proxy, cfg,
-            die_on_change=(bool(cfg.get("strict_ip", True))
-                           and not bool(getattr(args, "allow_ip", False))),
-            allow_region=bool(getattr(args, "allow_region", False)))
-        if ip.startswith("("):
-            die("出口不通，先别继续。\n"
-                "           多半是 DoH 查不了域名（出口节点挡了 DoH），先换节点或检查 Clash 的 DNS 配置。")
-        if mode == "check" and not has_xvfb():
-            die("headless 需要 Xvfb：sudo apt install -y xvfb")
-        return run_browser(args, proxy, cfg, mode=mode, exit_ip=ip)
-    finally:
-        if relay:
-            relay.stop()
+    if proxy:
+        say(ui.kv("DNS", "浏览器自带 DoH（经代理）"))
+    process.clear_hooks()
+    process.add_hook(
+        lambda: process.shutdown_browser(
+            paths.profile_dir(args.name), config_timeouts(cfg)["close_grace_s"]))
+    ip = preflight(
+        args.name, spec, proxy, cfg,
+        die_on_change=(bool(cfg.get("strict_ip", True))
+                       and not bool(getattr(args, "allow_ip", False))),
+        allow_region=bool(getattr(args, "allow_region", False)))
+    if ip.startswith("("):
+        die("出口不通，先别继续。\n"
+            "           多半是代理连不上用来量出口的 claude.ai；先换节点或检查 Clash。")
+    if mode == "check" and not has_xvfb():
+        die("headless 需要 Xvfb：sudo apt install -y xvfb")
+    return run_browser(args, proxy, cfg, mode=mode, exit_ip=ip)
 
 
 def run_browser(args, proxy: str, cfg: dict, *,  # noqa: PLR0911 - 每种模式单独返回
@@ -73,7 +62,6 @@ def run_browser(args, proxy: str, cfg: dict, *,  # noqa: PLR0911 - 每种模式�
         headless=(mode == "check"),
         pin=prefs.build_pin(cfg, store.read_meta(name).get("pin"),
                             store.read_meta(name).get("fonts")),
-        exit_ip=exit_ip,
     )
     recorder = None
     if record_enabled(args):

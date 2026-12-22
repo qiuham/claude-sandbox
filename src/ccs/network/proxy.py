@@ -12,7 +12,7 @@ def is_proxy_spec(spec: str) -> bool:
 
 
 def normalize_socks(upstream: str) -> str:
-    """上游 SOCKS 地址统一用 socks5://：DoH 在本地做，不把域名交给代理。"""
+    """上游 SOCKS 地址统一写成 socks5://（引擎会经代理做 DoH）。"""
     return str(upstream).strip().replace("socks5h://", "socks5://").rstrip("/")
 
 
@@ -27,7 +27,7 @@ def resolve_exit(spec: str, cfg: dict) -> tuple[str, str]:  # noqa: RET503 - 末
     if spec == "auto":
         found = discover.find_local_proxy()
         if not found:
-            say(ui.kv("出口", "没找到本机代理，走 direct（UDP 会直连，WebRTC 已关闭）"))
+            say(ui.kv("出口", "没找到本机代理，走 direct（WebRTC 由引擎按出口处理）"))
             say(ui.indent("有代理就写进配置的 exit，例如 socks5h://127.0.0.1:7897"))
             return "direct", ""
         say(ui.kv("出口", f"检测到本机代理 {found}，已设为出口"))

@@ -9,11 +9,10 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ccs import paths
+from ccs import config, paths
 from ccs.browser import deps, process
 from ccs.browser.prefs import engine_class
 from ccs.errors import die, log_line, say
-from ccs.network import stun
 from ccs.sandbox import store
 
 if TYPE_CHECKING:
@@ -40,11 +39,10 @@ def quiet_exit(bctx) -> None:
 
 
 def unfix_viewport(bctx) -> None:
-    """让页面跟着窗口重排。
+    """页面跟着真实窗口大小重排。
 
-    Playwright 默认把视口钉死成声明的屏幕大小，拖窗口页面不动。
-    把 persistent context 的 viewport 去掉、换成 no_viewport，页面就回到
-    真浏览器的行为：窗口多大，页面多大。
+    新版引擎在 no_viewport=True 时会把窗口按声明屏幕最大化；
+    启动后再用 X11 把窗口缩到正常大小，之后用户可自行拖动窗口。
     """
     original = bctx._persistent_context_kwargs      # noqa: SLF001 - 引擎没有公开开关
 
@@ -57,17 +55,67 @@ def unfix_viewport(bctx) -> None:
     bctx._persistent_context_kwargs = patched  # noqa: SLF001 - 引擎没有公开开关
 
 
-def _make_context(engine, kw: dict, *, fit_window: bool):
+def _resize_x11_window(width: int, height: int, attempts: int = 20) -> None:
+    """把 Firefox 窗口从最大化状态缩成 width x height；窗口还没出来就重试。"""
+    if not os.environ.get("DISPLAY"):
+        return
+    try:
+        from Xlib import display  # noqa: PLC0415 - 只在有 X11 时用
+    except ImportError:
+        return
+    for _ in range(attempts):
+        d = display.Display()
+        root = d.screen().root
+        found = []
+
+        def walk(win, depth=0):
+            try:
+                cls = win.get_wm_class()
+                if depth and cls and "Navigator" in " ".join(cls):
+                    found.append(win)
+                if depth < 3:
+                    for child in win.query_tree().children:
+                        walk(child, depth + 1)
+            except Exception:  # noqa: BLE001 - 遍历窗口失败就跳过
+                pass
+
+        walk(root)
+        for win in found:
+            try:
+                parent = win.query_tree().parent
+                for target in (parent, win):
+                    if target is not None and target.id != root.id:
+                        target.configure(width=width, height=height)
+                d.sync()
+                d.close()
+                return
+            except Exception:  # noqa: BLE001 - 改不了窗口不阻塞启动
+                continue
+        d.close()
+        time.sleep(0.1)
+
+
+def _allow_titlebar_decoration() -> None:
+    """新版引擎默认丢掉所有宿主 MOZ_* 变量；把标题栏偏好放行回引擎。"""
+    try:
+        from invisible_core import environment  # noqa: PLC0415 - 可选依赖
+    except ImportError:
+        return
+    name = "MOZ_GTK_TITLEBAR_DECORATION"
+    if name not in environment.FAMILIES_PASSED:
+        environment.FAMILIES_PASSED = (*environment.FAMILIES_PASSED, name)
+
+
+def _make_context(engine, kw: dict):
     bctx = engine(**kw)
-    if fit_window:
-        unfix_viewport(bctx)
+    unfix_viewport(bctx)
     return bctx
 
 
-def open_browser(profile: Path, engine, kw: dict, *, fit_window: bool, cfg: dict):
+def open_browser(profile: Path, engine, kw: dict, *, cfg: dict):
     """进入持久化上下文。profile 被占用时清场重试一次。"""
     grace = _timeouts(cfg)["close_grace_s"]
-    bctx = _make_context(engine, kw, fit_window=fit_window)
+    bctx = _make_context(engine, kw)
     try:
         return bctx, bctx.__enter__()
     except Exception as exc:
@@ -81,7 +129,7 @@ def open_browser(profile: Path, engine, kw: dict, *, fit_window: bool, cfg: dict
             raise
         say("浏览器说 profile 被占用，清场后重试一次")
         process.prepare_profile(profile, grace)
-        bctx = _make_context(engine, kw, fit_window=fit_window)
+        bctx = _make_context(engine, kw)
         return bctx, bctx.__enter__()
 
 
@@ -148,26 +196,6 @@ def close_session(bctx, profile: Path, cfg: dict) -> None:
         process.clear_lock_files(profile)
 
 
-def webrtc_declared_ip(proxy: str, exit_ip: str) -> str:
-    """要不要把 srflx 候选钉成出口 IP；返回空串表示不用管。
-
-    有 SOCKS5 代理时，Firefox 会把 STUN 的 UDP 也交给代理，真实候选就是出口 IP。
-    direct 时先量一次 UDP 出口：
-      - 和 TCP 出口一样（例如 Clash TUN），真实候选本来就对，不用管；
-      - 不一样（系统代理只转 TCP）或者量不到，就声明成出口 IP，
-        页面看到的 WebRTC 地址和出口一致，不会漏出本机 IP。
-    """
-    if not exit_ip or exit_ip.startswith("("):
-        return ""
-    if proxy.startswith(("socks5://", "socks5h://")):
-        return ""
-    if not proxy:
-        udp_ip = stun.mapped_ip()
-        if udp_ip and udp_ip == exit_ip:
-            return ""
-    return exit_ip
-
-
 def _context_kwargs(profile: Path, *, headless: bool, proxy: str,
                     pin: dict | None, cfg: dict) -> dict:
     kw = {
@@ -186,7 +214,7 @@ def _context_kwargs(profile: Path, *, headless: bool, proxy: str,
 
 
 def open_session(name: str, proxy: str, cfg: dict, *,  # noqa: PLR0913 - 启动参数就是这些，拆对象反而绕
-                 headless: bool, pin: dict | None, exit_ip: str = "") -> Session:
+                 headless: bool, pin: dict | None) -> Session:
     engine = engine_class()
     profile = paths.profile_dir(name)
     profile.mkdir(parents=True, exist_ok=True)
@@ -199,25 +227,21 @@ def open_session(name: str, proxy: str, cfg: dict, *,  # noqa: PLR0913 - 启动�
     # XWayland 下由 Firefox 自己画标题栏，不交给 WSLg 的窗口管理器，
     # 否则会套一圈白色边框。
     os.environ.setdefault("MOZ_GTK_TITLEBAR_DECORATION", "client")
-    # WebRTC：该声明就声明成出口 IP，不该声明就把上一个会话留下的值清掉
-    declared = webrtc_declared_ip(proxy, exit_ip)
-    if declared:
-        os.environ["STEALTHFOX_WEBRTC_PUBLIC_IP"] = declared
-        log_line(f"WebRTC  srflx 声明为 {declared}")
-    else:
-        os.environ.pop("STEALTHFOX_WEBRTC_PUBLIC_IP", None)
+    _allow_titlebar_decoration()
     kw = _context_kwargs(profile, headless=headless, proxy=proxy, pin=pin, cfg=cfg)
-    fit_window = bool(cfg.get("fit_window", True))
+    window = config.parse_window(cfg.get("window"))
     try:
-        bctx, browser = open_browser(profile, engine, kw,
-                                     fit_window=fit_window, cfg=cfg)
+        bctx, browser = open_browser(profile, engine, kw, cfg=cfg)
     except Exception as exc:
         if type(exc).__name__ != "GeoTimezoneError":
             raise
         die("出口探测失败：代理连不上用来查 IP 的网站。\n"
-            "多半是当前出口节点坏了（比如连不上 DoH），换一个节点再启动。\n"
+            "多半是当前出口节点坏了（或者 DoH 查询失败），换一个节点再启动。\n"
             f"{exc}")
     pid = browser_pid(profile)
     page, closed = _prepare_page(browser, cfg)
+    if not headless:
+        dpr = config.parse_dpr(cfg.get("dpr") or 1.5)
+        _resize_x11_window(round(window["width"] * dpr), round(window["height"] * dpr))
     return Session(context=bctx, page=page, closed=closed, browser_pid=pid,
                    profile=profile, started_at=time.time())

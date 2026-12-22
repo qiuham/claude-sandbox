@@ -17,8 +17,8 @@ dpr = 1.5
 # 字体集合。默认 western（去掉简繁中文字体）；写 all 保留全部。
 fonts = "western"
 
-# 让页面跟着窗口重排（去掉 Playwright 固定的 viewport）。默认 true。
-fit_window = true
+# 初始窗口外框大小（CSS 像素），和旧版默认的 1280x820 差不多；可以自己拖窗口改大小。
+window = "1280x800"
 
 # 出口 IP 变了就拒绝启动。默认 true；改成 false 只提示。
 strict_ip = true
@@ -34,22 +34,6 @@ fonts_markers = [
   "Microsoft YaHei", "NSimSun", "SimSun", "Microsoft JhengHei",
   "MingLiU", "PMingLiU", "msyh", "simsun",
 ]
-
-[dns]
-# 沙盒自带 DNS 中继用 DoH 查域名，只把 IP 交给上游代理。
-doh_ip = "1.1.1.1"
-doh_name = "cloudflare-dns.com"
-doh_path = "/dns-query"
-# 缓存秒数：按响应 TTL，最短 ttl_min，最长 ttl_max。
-ttl_min = 30
-ttl_max = 300
-# 本地监听地址。listen_port = 0 表示每次启动挑一个空闲端口。
-listen_host = "127.0.0.1"
-listen_port = 0
-# 连上游代理的超时（秒）。
-connect_timeout_s = 15
-# 浏览器连接中继的超时（秒）。
-client_timeout_s = 30
 
 [warmup]
 # 挑话术：random = 每次挑一句，不与上次重复；daily = 按日期轮换
@@ -111,11 +95,6 @@ close_grace_s = 5
 close_join_s = 5
 # 强关之后再等多少秒。
 close_join_extra_s = 2
-# DNS 中继启动超时（秒）。
-# DNS 中继端口探测超时（秒）。
-# DNS 中继端口探测的两次尝试间隔（秒）。
-# DNS 中继收到 SIGTERM 后等多少秒。
-relay_stop_s = 1
 # pgrep 的超时（秒）。
 pgrep_s = 5
 # SIGTERM 之后检查进程的间隔（秒）。
@@ -126,26 +105,13 @@ kill_settle_s = 0.3
 run_sleep_s = 1
 
 [browser.prefs]
-# 沙盒浏览器的固定偏好。需要时覆盖；没写的用内置默认值。
-"network.proxy.socks_remote_dns" = true
-"network.trr.mode" = 3
-"network.trr.uri" = "https://cloudflare-dns.com/dns-query"
-"network.trr.custom_uri" = "https://cloudflare-dns.com/dns-query"
-"network.trr.bootstrapAddress" = "1.1.1.1"
+# 沙盒浏览器的固定偏好。代理 DoH、WebRTC、IPv6/HTTP/3 由引擎处理；这里只留崩溃报告、缓存和提示。
 "browser.crashReports.unsubmittedCheck.enabled" = false
 "browser.tabs.crashReporting.sendReport" = false
 "breakpad.reportURL" = ""
 "browser.cache.disk.enable" = false
 "browser.cache.disk.capacity" = 0
 "browser.cache.disk_cache_ssl" = false
-"network.dns.disablePrefetch" = true
-"network.prefetch-next" = false
-"network.predictor.enabled" = false
-"network.http.speculative-parallel-limit" = 0
-"network.dns.disableIPv6" = true
-"network.http.http3.enabled" = false
-"network.http.altsvc.enabled" = false
-"network.http.altsvc.oe" = false
 "browser.sessionstore.resume_from_crash" = false
 "browser.sessionstore.max_resumed_crashes" = 0
 "browser.startup.page" = 0

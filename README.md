@@ -10,7 +10,7 @@
 | `ccs new <名字> [--exit 地址\|direct]` | 新建沙盒 |
 | `ccs ls [--json]` | 列出沙盒 |
 | `ccs status <名字> [--json]` | 沙盒详情（出口、种子、profile 大小） |
-| `ccs web <名字>` | 打开窗口，手工注册 |
+| `ccs <名字>` | 打开窗口，手工注册 |
 | `ccs reg <名字> [--email …]` | 半自动注册：自动填表、取信里的登录链接，验证码留给人 |
 | `ccs check <名字>` | 无头自检（出口 IP / WebRTC） |
 | `ccs set proxy <名字> <地址\|direct>` | 改沙盒出口 |
@@ -22,7 +22,7 @@
 
 | 层 | 做法 |
 |---|---|
-| 网络 | 浏览器只连指定的代理地址，不依赖系统代理、不依赖 TUN。DNS 由代理侧解析 |
+| 网络 | 浏览器只连指定的代理地址，不依赖系统代理、不依赖 TUN。DNS 由引擎经代理做 DoH |
 | 出口 | **不配 = auto（自动找本机代理）；配了 = 走指定代理** |
 | 浏览器 | invisible_playwright（改过的 Firefox）：指纹种子、时区/语言、WebRTC 都与出口一致 |
 | 身份 | 每个沙盒独立 profile 目录；种子写在 `profile/seed.json`，以后一直用它 |
@@ -77,7 +77,7 @@ make dev              # 开发这套：连 ruff 一起装
 
 不想让脚本装系统库时，加 `--no-deps`，或设环境变量 `SKIP_DEPS=1`。
 
-引擎版本钉在 `pyproject.toml` 里（`invisible-playwright==0.35.10`）。
+引擎版本钉在 `pyproject.toml` 里（`invisible-playwright==0.64.1`）。
 **指纹一致依赖引擎版本一致**，对方装同样版本，同一个 seed 才能还原同样的指纹。
 
 2. 建沙盒、启动、看状态：
@@ -88,7 +88,7 @@ ccs new profile1                 # 有配置就走配置的出口，没有就 di
 ccs new profile2 --exit direct    # 显式不用代理
 ccs ls                            # 列出所有沙盒
 ccs status profile1               # 出口、种子、profile 大小
-ccs web profile1                  # 打开窗口
+ccs profile1                      # 打开窗口
 ccs set proxy profile1 socks5h://127.0.0.1:7897
 ccs rm profile2                   # 删除前会要求输入 yes
 ```
@@ -123,43 +123,19 @@ CCS_EXIT=socks5h://172.17.0.1:7897 \
 * 账号数据挂在宿主机的 `~/sandboxes`，容器重建不丢。
 * 镜像基础是公开的 `python:3.13-slim`，依赖和引擎由 `./install.sh --auto` 装好。
 
-## DNS：沙盒内保证干净
+## DNS 和网络：沙盒内保证干净
 
-沙盒自带一个 DNS 中继（`src/ccs/network/dns_relay.py`）。`ccs web` 时在同一个进程里
-起一个线程，关窗口或进程退出时一起停掉，不会留下子进程。
-
-```
-浏览器 ──域名──> 中继 :随机端口 ──DoH（经代理连 1.1.1.1）──> Cloudflare
-                        └── IP ──> 上层代理（Clash）──> 出口
-```
-
-上层代理只收到 IP，看不到域名，所以**它的 DNS 配成什么样都不影响沙盒**。
-
-| 点 | 做法 |
-|---|---|
-| 解析器 | 只用 Cloudflare DoH（连 `1.1.1.1` 的 IP，不查任何域名） |
-| DoH 失败 | 直接失败，不退回系统 DNS |
-| 缓存 | 按响应 TTL 缓存，最短 30 秒，最长 300 秒 |
-| 上游 | 只支持 socks5；`http://` 出口跳过中继，由代理自己解析 |
+新版 invisible-playwright 引擎会在 SOCKS / HTTP 代理下**自己经代理做 DoH**，并把解析出的 IP
+交给上层代理；WebRTC、IPv6、HTTP/3 也按出口由引擎处理。ccs 不再自己起 DNS 中继，
+也不需要靠 `network.trr.*` 等偏好补洞。
 
 已经验证过：把 Clash 的 DNS 段整个关掉（让它退回系统 DNS）后，沙盒里打开
-ipleak 仍然只显示 Cloudflare 的解析器。
+ipleak 仍然只显示 Cloudflare 的解析器；WebRTC 只有 `.local` mDNS 候选，不暴露公网 IP。
 
-中继的实现只用 Python 标准库，不需要额外组件。日志写在沙盒目录的 `ccs.log`。
+代理只收 IP，看不到域名；它的 DNS 配成什么样都不影响沙盒。
 
-浏览器侧还关掉了所有绕过代理的通道（启动时写入 profile，可用 `profile/prefs.js` 核对）：
-
-| 偏好 | 值 | 作用 |
-|---|---|---|
-| `network.proxy.socks_remote_dns` | `true` | 域名交给中继，浏览器自己不做 DNS |
-| `network.dns.disablePrefetch` | `true` | 关掉提前解析 |
-| `network.dns.disableIPv6` | `true` | 关掉 IPv6 解析 |
-| `network.http.http3.enabled` | `false` | HTTP/3 走 UDP，SOCKS 不带 UDP |
-
-说明：实测这个浏览器在配了代理时**不会**自己做 DoH（把 DoH 地址写坏，页面照样能开）。
-所以 DNS 只能交给中继，`network.trr.*` 在这里不起作用。
-
-验证：在沙盒窗口里打开 `ipleak.net`，DNS 那一栏应该只有 Cloudflare 的解析器，没有本机 ISP。
+验证：在沙盒窗口里打开 `ipleak.net`，DNS 那一栏应该只有 Cloudflare 的解析器，没有本机 ISP；
+WebRTC 不应出现公网 IP。
 
 ## 屏幕和字体
 
@@ -259,7 +235,7 @@ domain = "onlylovecode.com"
 ```
 ccs export 003 -o 003.bundle.tar.gz    # 约 10 KB
 ccs import 003.bundle.tar.gz 003       # 对方机器上执行
-ccs web 003
+ccs 003
 ```
 
 包里只有三样：
@@ -294,7 +270,7 @@ ccs web 003
 确实要换（比如换了节点）时，两种办法：
 
 ```
-ccs web 003 --allow-ip             # 这一次放行，并记下新 IP
+ccs 003 --allow-ip             # 这一次放行，并记下新 IP
 ```
 
 或者把配置里的 `strict_ip` 改成 `false`，以后只提示不拦。
@@ -393,8 +369,6 @@ make lint    # ruff：F/E/B/SIM/C90/RUF，圈复杂度上限 12
 | `sandbox/lifecycle.py` | new / ls / status / mv / rm 等沙盒命令 |
 | `network/proxy.py` | 出口 spec 解析 |
 | `network/preflight.py` | 量出口 IP |
-| `network/doh.py` | DoH 客户端（带 TTL 缓存） |
-| `network/dns_relay.py` | 同进程 DNS 中继（线程） |
 | `browser/prefs.py` | 从配置生成浏览器偏好 |
 | `browser/process.py` | 进程查找、僵尸判断、清场 |
 | `browser/launcher.py` | 起浏览器、pin、生命周期 |

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -37,7 +36,7 @@ def cmd_new(args) -> int:
     if created:
         say(ui.kv("指纹种子", f"{seed}（写入 seed.json，这个沙盒以后一直用它）"))
     say(f"已建沙盒 {args.name}（出口 {spec}，目录 {d}）")
-    say(ui.kv("下一步", f"ccs web {args.name}"))
+    say(ui.kv("下一步", f"ccs {args.name}"))
     return 0
 
 
@@ -83,7 +82,7 @@ def cmd_key(args) -> int:
     acct = store.read_account(args.name)
     key = acct.get("session_key") or ""
     if not key:
-        die(f"没有 session_key：先 ccs web {args.name} 登录一次，抓到了才有")
+        die(f"没有 session_key：先 ccs {args.name} 登录一次，抓到了才有")
     pairs = [("账号", str(acct.get("email") or "-")),
              ("组织", str(acct.get("org_id") or "-")),
              ("sessionKey", key)]
@@ -197,10 +196,6 @@ def cmd_log(args) -> int:
     return 0
 
 
-def _relay_available() -> bool:
-    return importlib.util.find_spec("ccs.network.dns_relay") is not None
-
-
 def _engine_version() -> str:
     try:
         from importlib import metadata  # noqa: PLC0415 - 只在 doctor 用到
@@ -225,7 +220,6 @@ def cmd_doctor(_args) -> int:
     say(ui.kv("沙盒目录", f"{paths.root()}"))
     say(ui.kv("配置文件", f"{source} {'有' if source.is_file() else '无（用内置默认）'}"))
     say(ui.kv("venv", "有" if paths.venv_python().is_file() else "没有 .venv"))
-    say(ui.kv("DNS 中继", "有" if _relay_available() else "缺少 network/dns_relay.py"))
     engine = _engine_version()
     say(ui.kv("引擎", f"{engine or '未安装（make setup）'}"
               + (f" · 浏览器{'已下载' if _browser_ready() else '未下载（make setup）'}" if engine else "")))
@@ -241,7 +235,7 @@ def cmd_doctor(_args) -> int:
         say(ui.kv("UDP 出口", f"{udp_ip}（direct：不经代理）"))
     else:
         say(ui.kv("UDP 出口", f"{udp_ip}（不经代理）"))
-        say(ui.indent("有 SOCKS5 出口时 WebRTC 走代理；direct 时才强制关闭"))
+        say(ui.indent("WebRTC 由浏览器引擎按出口处理"))
     lack = deps.missing()
     say(ui.kv("系统库", "齐" if not lack else f"缺 {len(lack)} 个 · {' '.join(lack)}"))
     if lack:

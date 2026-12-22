@@ -2,7 +2,7 @@
 
 包内按职责分层：
 errors（输出）、config（配置）、paths（路径）、sandbox（元数据和生命周期）、
-network（出口、预检、DoH、DNS 中继）、browser（偏好、进程、启动、任务）、
+network（出口、预检、地区判断）、browser（偏好、进程、启动、任务）、
 report（终端输出）、cli（参数解析）。
 """
 
